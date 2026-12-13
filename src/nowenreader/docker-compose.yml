@@ -1,0 +1,215 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # NowenReader 1.2.6 is a
+    # self-hosted library and
+    # reader for your own
+    # comics and novels in one
+    # container on your
+    # TerraMaster NAS. Open
+    # http://<NAS>:19053.
+    # There is no pre-created
+    # account and no default
+    # password: the first
+    # person to open the page
+    # registers the
+    # administrator account, so
+    # claim it yourself
+    # immediately after
+    # installing. Keep port
+    # 19053 on a trusted LAN
+    # only, never expose it
+    # directly to the internet
+    # or through port
+    # forwarding, and reach it
+    # from outside only through
+    # a VPN; traffic is plain
+    # HTTP. This package
+    # presets registration to
+    # closed (see the
+    # entrypoint below), so
+    # after the administrator
+    # exists nobody can
+    # self-register; further
+    # accounts are created by
+    # the administrator only.
+    # Packaged unmodified from
+    # the upstream author's
+    # Docker Hub image
+    # cropflre/nowen-reader:v1.2.6,
+    # version-pinned for amd64
+    # and arm64 (verified from
+    # the Docker Hub API), not
+    # latest. Licence: GPL-3.0
+    # (upstream LICENSE bundled
+    # verbatim as
+    # upstream-LICENSE.txt).
+    # NowenReader is the
+    # upstream project's name
+    # and is not used to
+    # endorse this package.
+    image: cropflre/nowen-reader:v1.2.6
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # One mount: the app data
+    # folder's data/ is /data
+    # in the container. Put
+    # comics in data/comics
+    # and novels in
+    # data/novels with the TOS
+    # file manager; the
+    # database
+    # (data/nowen-reader.db),
+    # settings and the
+    # thumbnail/page cache
+    # (data/cache) live in the
+    # same folder. Privacy:
+    # all of it lives only in
+    # this folder; deleting
+    # the app data folder
+    # deletes it together.
+    # Treat the folder and its
+    # backups as private, and
+    # run only one instance on
+    # the same data folder.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+    # Web UI and OPDS on host
+    # port 19053 (3000 inside
+    # the container, the only
+    # published port).
+    # WARNING: trusted LAN
+    # only, never expose
+    # directly to the internet
+    # or through port
+    # forwarding; use a VPN
+    # from outside, especially
+    # before the administrator
+    # account is claimed.
+    ports:
+      - "19053:3000"
+    # No secret is written in
+    # this file. All writable
+    # paths are redirected
+    # under /data so the one
+    # app data mount holds the
+    # database, comics,
+    # novels, cache and
+    # settings. HOME is /data
+    # because the image's
+    # appuser home is not
+    # writable by uid 1001.
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - PORT=3000
+      - GIN_MODE=release
+      - DATABASE_URL=/data/nowen-reader.db
+      - COMICS_DIR=/data/comics
+      - NOVELS_DIR=/data/novels
+      - DATA_DIR=/data/cache
+      - HOME=/data
+    # The upstream entrypoint
+    # starts as root, chowns
+    # the data folders and
+    # drops to appuser (1001)
+    # with su-exec; that
+    # cannot work when the
+    # container itself starts
+    # as the non-root user
+    # 1001 required here, so
+    # this package bypasses it
+    # and runs the same
+    # unmodified binary
+    # directly under the
+    # image's own tini. The
+    # wrapper only creates the
+    # /data subfolders and, on
+    # first start only, presets
+    # two settings files if
+    # absent: registration
+    # closed (the upstream
+    # default is open
+    # self-registration) with
+    # the metadata scraper
+    # off, and cloud/local AI
+    # off with no API key.
+    # Existing settings files
+    # are never overwritten,
+    # so administrator changes
+    # in the Web UI persist.
+    entrypoint:
+      - /sbin/tini
+      - --
+      - /bin/sh
+      - -c
+      - |
+        set -e
+        mkdir -p /data/comics /data/novels /data/cache/thumbnails /data/cache/pages
+        if [ ! -f /data/cache/site-config.json ]; then
+          printf '%s\n' '{"registrationMode":"closed","scraperEnabled":false}' > /data/cache/site-config.json.tmp
+          mv /data/cache/site-config.json.tmp /data/cache/site-config.json
+        fi
+        if [ ! -f /data/cache/ai-config.json ]; then
+          printf '%s\n' '{"enableCloudAI":false,"enableLocalAI":false}' > /data/cache/ai-config.json.tmp
+          mv /data/cache/ai-config.json.tmp /data/cache/ai-config.json
+        fi
+        exec /app/nowen-reader
+    # Runs as the image's own
+    # appuser 1001:1001 from
+    # the start; no root phase
+    # and no su-exec drop. The
+    # binary and program files
+    # are world-readable/
+    # executable and every
+    # writable path is under
+    # /data (plus /tmp), so
+    # the app data folder must
+    # be writable by uid 1001
+    # and gid 1001. No
+    # privileged mode, host
+    # networking or devices
+    # are used.
+    user: "1001:1001"
+    # Real probe: the image's
+    # own BusyBox wget asks
+    # the app's /api/health
+    # endpoint inside the
+    # container (the upstream
+    # image healthcheck,
+    # proxy bypass included).
+    # It needs no login and
+    # only talks to localhost.
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider -Y off http://localhost:3000/api/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    # Third-party API
+    # disclosure: metadata
+    # scraping and AI are
+    # preset off and no API
+    # key is included, so by
+    # default nothing is sent
+    # out. Only if the
+    # administrator enables
+    # the scraper are search
+    # titles sent to AniList,
+    # Bangumi, MangaDex,
+    # MangaUpdates, Kitsu or
+    # Google Books for
+    # metadata/covers, and
+    # only if the
+    # administrator enables
+    # cloud AI with their own
+    # key are prompts and,
+    # per feature, book text,
+    # metadata or covers sent
+    # to the chosen LLM
+    # provider.
+
+x-app-meta:
+  web:
+    port: 19053
+    protocol: http
